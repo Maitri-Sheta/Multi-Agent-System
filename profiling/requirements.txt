@@ -1,0 +1,4 @@
+pandas==3.1.2
+crewai[litellm]==1.15.56
+pytest==9.2.0
+python-dotenv==1.2.5
