@@ -1,0 +1,4 @@
+# Deep DevKit checks the contents of these files, including line endings.
+/AGENTS.md text eol=lf
+/.agents/skills/** text eol=lf
+/.devkit/*.json text eol=lf

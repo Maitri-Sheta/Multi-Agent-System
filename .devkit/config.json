@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "agents": [
+    "codex"
+  ],
+  "modules": [
+    "core",
+    "planning",
+    "architecture",
+    "backend",
+    "frontend",
+    "testing",
+    "security",
+    "workflow"
+  ],
+  "frontend": "Streamlit",
+  "backend": "Python, CrewAI, Groq",
+  "database": "FAISS vector index",
+  "workflow": "feature",
+  "testing": "manual",
+  "optimize": true,
+  "ponytail": false,
+  "prd": false
+}

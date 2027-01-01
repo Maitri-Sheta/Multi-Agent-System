@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "config": "8b01e3fcf1bf3440a6f44e919f0fe8f11d3a709ef4141df1cd7fa7868c327d78",
+  "files": {
+    "AGENTS.md": "1f10ccb6deefd618e29714557d5d414f919feb35757fbd21b285fdb400286bf2",
+    ".agents/skills/deep-core/SKILL.md": "c4ce9a853b5b695dc74a0c75e68abcc1d568efaef68d5ea6cb1fadf54f47a488",
+    ".agents/skills/deep-planning/SKILL.md": "7629f8854ce395d130168d05918a4215f86c859d78b3d3f01d64212c0e227c64",
+    ".agents/skills/deep-architecture/SKILL.md": "37a3b610bc9b9fe5f6f4c0b9b5b8ffce578f46cf2d6c3cf6901998f9254e235d",
+    ".agents/skills/deep-backend/SKILL.md": "73ab4503058a5450ef1a6f0be46e54c7683c1e297d8087d8087a8afabd3cb40f",
+    ".agents/skills/deep-frontend/SKILL.md": "11aac48eb2b4d4af7a36fdbe1d6d3c3c918e7da39c593dcf0e7b48a519d12a72",
+    ".agents/skills/deep-testing/SKILL.md": "852d6161c42f12eed0b65b84ba625ca66a5430c5b57e545a31a473b5fccb17cc",
+    ".agents/skills/deep-security/SKILL.md": "0fd020f2a370845a421c640d246c56c035acd6397c72d5ec674259f309710597",
+    ".agents/skills/deep-workflow/SKILL.md": "eb10785472ae42e498892a40c4c0a5e9b0976f6bc7ddcb1d9f26f33dc1f4065d"
+  },
+  "bridges": {
+    "AGENTS.md": {
+      "created": false,
+      "spacer": false
+    }
+  },
+  "skills": {
+    "core": "0.1.0",
+    "planning": "0.1.0",
+    "architecture": "0.1.0",
+    "backend": "0.1.0",
+    "frontend": "0.1.0",
+    "testing": "0.1.0",
+    "security": "0.1.0",
+    "workflow": "0.1.0"
+  },
+  "sources": []
+}
