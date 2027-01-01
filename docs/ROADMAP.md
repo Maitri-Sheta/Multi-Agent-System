@@ -1,5 +1,11 @@
 # AI Insight Agent • 24-hour team plan
 
+All eleven features were verified on [d19aa01](https://github.com/Maitri-Sheta/Multi-Agent-System/commit/d19aa01cddc9428108694bbc0dbccc8eb538f345).
+The table below preserves the original work split. See the [quickstart](../README.md)
+to run the application or the [joint demo](DEMO.md) to present it.
+
+## Original plan
+
 The goal is a local demo that takes a CSV through profiling, statistical
 analysis, chart selection and a downloadable Markdown report. Use synthetic
 data for the demo. See [the shared interfaces](../ARCHITECTURE.md).
@@ -8,14 +14,12 @@ data for the demo. See [the shared interfaces](../ARCHITECTURE.md).
 
 **A** is Deep. **B** is the second developer. Each works on their own named
 branch in a separate clone. Keep the same branch when rotating responsibilities.
-The integration lead alternates A, B, A, B across the four iterations.
+Five implementation iterations lead into the joint verification.
 
-The first shared snapshot should include the two npm manifests, AGENTS.md,
-.agents/skills, .devkit/config.json, .devkit/skills-lock.json, .gitignore,
-.gitattributes, ARCHITECTURE.md and this plan. Keep the two DevKit JSON files
-together. Both developers start from that same snapshot.
+Keep the DevKit configuration and its skill lock together. Both developers
+start from the same commit and keep separate local checkpoints.
 
-### On a fresh clone
+### Optional developer tooling
 
 Use Node.js 22.13 or newer and npm. From the project root on your own branch run
 
@@ -24,11 +28,9 @@ npm ci --ignore-scripts
 npm run devkit:setup
 ```
 
-This restores missing local checklists and verifies the pinned setup. Open
-the project root in a fresh Codex session. Use `STATUS` to inspect progress
-and `START F01` (A) or `START F02` (B) when ready. These are chat messages.
-Use `RESUME` on your own branch after a break. Run `npm run devkit:check` to
-check toolkit integrity, separately from application tests.
+This restores missing local checklists and verifies the pinned setup. In Codex,
+use `STATUS` to inspect progress or `RESUME` after a break. Run
+`npm run devkit:check` to verify toolkit integrity separately from app tests.
 
 Each clone owns its root PROJECT_STATUS.md, FEATURES.md and DEVELOPMENT_LOG.md.
 Git ignores these files. Switching branches in one clone keeps the same local

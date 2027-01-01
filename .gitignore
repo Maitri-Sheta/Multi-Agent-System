@@ -23,6 +23,14 @@ htmlcov/
 /outputs/
 /data/private/
 
+# Keep ad hoc files saved beside the app out of commits.
+/*.csv
+/insights*.md
+
+# Desktop metadata
+.DS_Store
+Thumbs.db
+
 # Local learning guides
 /profiling/README.md
 /reporting/README.md
