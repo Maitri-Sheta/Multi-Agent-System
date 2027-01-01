@@ -7,7 +7,7 @@ import streamlit as st
 
 from profiling import profile_dataframe
 from reporting import build_statistical_report
-from retrieval import QUESTIONS
+from retrieval import METHOD_SOURCES, QUESTIONS
 from statistical_agent import analyze
 from statistical_ui import local_search
 
@@ -84,8 +84,8 @@ def preview():
     profile = profile_dataframe(frame)
     results = []
     cases = [
-        ("Mean", "mean", "m1", ("mean-01",), {}),
-        ("One-sample t-test", "ttest_1samp", "t1", ("comparison-01", "interpretation-01"),
+        ("Mean", "mean", "m1", sorted(METHOD_SOURCES[QUESTIONS["mean"]]), {}),
+        ("One-sample t-test", "ttest_1samp", "t1", sorted(METHOD_SOURCES[QUESTIONS["ttest_1samp"]]),
          {"benchmark": 100, "benchmark_column": "salary"}),
     ]
     with st.spinner("Checking both methods and their citations…"):

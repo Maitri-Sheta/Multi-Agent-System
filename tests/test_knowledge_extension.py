@@ -71,3 +71,37 @@ def test_preview_uses_reloaded_matches_and_keeps_default_snapshot(knowledge, tmp
     assert "practical" in matches["interpretation-02"]["text"]
     assert set(matches) == {"interpretation-02", "mean-01", "comparison-01"}
     assert snapshot.read_bytes() == b"existing snapshot"
+
+
+def test_extended_note_reaches_prompt_and_verified_report(knowledge, tmp_path):
+    import json
+
+    import pandas as pd
+
+    from knowledge_extension import INTERPRETATION, rebuild
+    from profiling import profile_dataframe
+    from reporting import build_statistical_report
+    from statistical_agent import analyze
+
+    index = rebuild(tmp_path)
+    frame = pd.DataFrame({"salary": [100, 200, 300, None]})
+    profile = profile_dataframe(frame)
+    ask = Mock(return_value='{"method":"ttest_1samp","column":"salary"}')
+
+    def search(query):
+        # The fixture places the extended rule at [1, 0] regardless of its row ID.
+        return search_index(index, lambda texts: [[1, 0]], query)
+
+    result = analyze(frame, profile, ask, finding_id="t1", benchmark=100,
+                     benchmark_column="salary", search=search)
+    prompt = ask.call_args.args[0]
+    guidance = json.loads(prompt[prompt.index("{"):])["guidance"]
+    assert guidance == INTERPRETATION.split("\n", 1)[1]
+    assert result["guidance"] == {"source_id": "interpretation-02", "text": guidance}
+    assert result["finding"]["source_ids"] == ["interpretation-02"]
+    report = build_statistical_report([result], profile=profile)
+    assert "Method guidance from interpretation-02" in report["markdown"]
+
+    result["finding"]["source_ids"] = ["comparison-01"]
+    with pytest.raises(ValueError, match="guidance"):
+        build_statistical_report([result], profile=profile)
