@@ -17,7 +17,7 @@ QUESTIONS = {
 # does not establish that the note is applicable to this calculation.
 METHOD_SOURCES = {
     QUESTIONS["mean"]: {"mean-01"},
-    QUESTIONS["ttest_1samp"]: {"comparison-01", "interpretation-01"},
+    QUESTIONS["ttest_1samp"]: {"comparison-01", "interpretation-01", "interpretation-02"},
 }
 
 

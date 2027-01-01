@@ -5,7 +5,8 @@ import pandas as pd
 import pytest
 
 from profiling import profile_dataframe
-from retrieval import QUESTIONS, search_index
+from reporting import build_statistical_report
+from retrieval import METHOD_SOURCES, QUESTIONS, search_index
 from statistical_agent import analyze
 
 
@@ -16,6 +17,11 @@ NOTE = {"source_id": "mean-01", "text": "Report the number of non-missing values
 
 def recommend(method="mean"):
     return Mock(return_value=json.dumps({"method": method, "column": "salary"}))
+
+
+def prompt_guidance(ask):
+    prompt = ask.call_args.args[0]
+    return json.loads(prompt[prompt.index("{"):])["guidance"]
 
 
 def run(search, ask, **options):
@@ -30,7 +36,7 @@ def test_ranked_guidance_reaches_prompt_without_upload_data():
     query, = search.call_args.args
     assert "mean" in query and "salary" not in query and "300" not in query
     prompt = ask.call_args.args[0]
-    assert NOTE["text"] in prompt
+    assert prompt_guidance(ask) == NOTE["text"]
     assert all(s not in prompt for s in ("Wrong method", "never include", "Lower rank", "employee_id", "300"))
     assert result["finding"]["source_ids"] == ["mean-01"]
     assert result["finding"]["value"] == 200 and result["guidance_reason"] is None
@@ -43,7 +49,7 @@ def test_comparison_uses_a_method_question_without_the_benchmark():
     result = run(search, ask, benchmark=123, benchmark_column="salary")
     query, = search.call_args.args
     assert "one-sample t-test" in query and "123" not in query
-    assert note["text"] in ask.call_args.args[0]
+    assert prompt_guidance(ask) == note["text"]
     assert result["finding"]["source_ids"] == ["test-01"]
 
 
@@ -54,7 +60,7 @@ def test_no_usable_match_has_no_citation(hits):
     ask = recommend()
     result = run(Mock(return_value=hits), ask)
     assert result["guidance_reason"] and result["finding"]["source_ids"] == []
-    assert '"guidance": null' in ask.call_args.args[0]
+    assert prompt_guidance(ask) is None
 
 
 def test_error_after_success_never_reuses_context_or_exposes_exception():
@@ -63,7 +69,7 @@ def test_error_after_success_never_reuses_context_or_exposes_exception():
     ask = recommend()
     result = run(search, ask)
     assert result["finding"]["source_ids"] == [] and result["guidance_reason"]
-    assert "private" not in str(result) and NOTE["text"] not in ask.call_args.args[0]
+    assert "private" not in str(result) and prompt_guidance(ask) is None
 
 
 def test_invalid_request_does_not_search():
@@ -129,7 +135,7 @@ def test_f05_handoff_after_reload(tmp_path):
     assert run(search, recommend())["finding"]["source_ids"] == []
     ask = recommend("ttest_1samp")
     result = run(search, ask, benchmark=100, benchmark_column="salary")
-    assert comparison["text"] in ask.call_args.args[0]
+    assert prompt_guidance(ask) == comparison["text"]
     assert result["finding"]["source_ids"] == ["comparison-01"]
     assert result["guidance"] == comparison
 
@@ -150,17 +156,18 @@ def test_real_index_guides_both_methods(tmp_path):
     def search(query):
         return search_index(index, lambda texts: embed(encoder, texts), query)
 
-    for method, options, expected in [
-        ("mean", {}, {"mean-01"}),
-        ("ttest_1samp", {"benchmark": 100, "benchmark_column": "salary"},
-         {"comparison-01", "interpretation-01"}),
+    for method, options in [
+        ("mean", {}),
+        ("ttest_1samp", {"benchmark": 100, "benchmark_column": "salary"}),
     ]:
         ask = recommend(method)
         result = run(search, ask, **options)
         note = result["guidance"]
-        assert note["source_id"] in expected
-        assert note["text"] in ask.call_args.args[0]
+        assert note["source_id"] in METHOD_SOURCES[QUESTIONS[method]]
+        assert prompt_guidance(ask) == note["text"]
         assert result["finding"]["source_ids"] == [note["source_id"]]
         assert result["finding"]["n"] == 3
         value = 200 if method == "mean" else 0.2254033308
         assert result["finding"]["value"] == pytest.approx(value)
+        report = build_statistical_report([result], profile=PROFILE)
+        assert f"Method guidance from {note['source_id']}" in report["markdown"]
