@@ -22,3 +22,9 @@ htmlcov/
 /uploads/
 /outputs/
 /data/private/
+
+# Local learning guides
+/profiling/README.md
+/reporting/README.md
+/knowledge_index/README.md
+/learning-notes/
