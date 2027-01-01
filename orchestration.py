@@ -15,8 +15,9 @@ from dotenv import dotenv_values
 from profiling.agent import run_profiling_agent
 from reporting import build_statistical_report
 from retrieval import search_index
+from run_binding import provenance
 from statistical_agent import analyze, make_finding_id
-from visualization import choose_chart, render_chart
+from visualization import choose_chart, prepare_chart, render_chart
 
 # Set before importing CrewAI, including when launched by Streamlit.
 os.environ["CREWAI_TRACING_ENABLED"] = "false"
@@ -95,6 +96,7 @@ class AnalysisFlow(Flow):
     _benchmark: float | None = PrivateAttr(default=None)
     _aliases: dict = PrivateAttr(default_factory=dict)
     _result: dict = PrivateAttr(default_factory=dict)
+    _defer_chart: bool = PrivateAttr(default=False)
 
     @start()
     def profile_upload(self):
@@ -120,7 +122,11 @@ class AnalysisFlow(Flow):
             return
         choice = {k: v if k == "kind" else self._aliases[v] for k, v in selected.items()}
         try:
-            figure = render_chart(self._frame, self._result["profile"], choice)
+            if self._defer_chart:
+                prepare_chart(self._frame, self._result["profile"], choice)
+                figure = None  # F10 renders once, after verifying the entire run.
+            else:
+                figure = render_chart(self._frame, self._result["profile"], choice)
         except (ValueError, OverflowError):
             self._result["chart_reason"] = "No usable values for the selected chart."
             return
@@ -161,7 +167,8 @@ class AnalysisFlow(Flow):
             self._result["results"], profile=self._result["profile"], llm=self._llm
         )
 
-    def execute(self, frame, llm, search, target, benchmark):
+    def execute(self, frame, llm, search, target, benchmark, defer_chart=False):
+        self._defer_chart = defer_chart
         self._frame, self._llm, self._search = frame, llm, search
         self._target, self._benchmark = target, benchmark
         self._result = dict(run_id=uuid4().hex, chart=None, figure=None, chart_reason=None)
@@ -170,10 +177,16 @@ class AnalysisFlow(Flow):
         context.run(self.kickoff)
         if "report" not in self._result:
             raise RuntimeError("Analysis did not complete.")
-        return self._result
+        run = self._result
+        charts = [] if run["chart"] is None else [run["chart"]]
+        run["report"]["_origin"] = provenance(
+            run["run_id"], frame, run["profile"], run["results"], run["report"], charts
+        )
+        return run
 
 
-def run_csv(data: bytes, *, llm, measurement=None, benchmark=None, search=local_guidance):
+def run_csv(data: bytes, *, llm, measurement=None, benchmark=None, search=local_guidance,
+            defer_chart=False):
     """Return run_id, profile, quality, chart, figure, chart_reason, results and report."""
     from profiling import profile_dataframe
 
@@ -187,4 +200,4 @@ def run_csv(data: bytes, *, llm, measurement=None, benchmark=None, search=local_
     ):
         raise ValueError("Supply a measurement and finite benchmark.")
     flow = AnalysisFlow(tracing=False, suppress_flow_events=True)
-    return flow.execute(frame, llm, search, measurement, benchmark)
+    return flow.execute(frame, llm, search, measurement, benchmark, defer_chart)

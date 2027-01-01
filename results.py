@@ -1,12 +1,14 @@
 """F10: verify one run before exposing its figures and Markdown download."""
 
 from copy import deepcopy
+from hashlib import sha256
 from math import isfinite
 
 from scipy import stats
 
 from profiling import profile_dataframe
 from reporting import LABELS, build_statistical_report
+from run_binding import provenance
 from visualization import render_chart
 
 
@@ -75,10 +77,11 @@ def _check_report(results, profile, report):
         raise ValueError("Report download or warnings disagree with verified evidence.")
 
 
-def prepare_results(frame, profile, results, report, chart_choices=()):
+def prepare_results(frame, profile, results, report, chart_choices=(), *, expected_run_id=None):
     """Accept current F01, F04, F03 and F02 outputs. Raise ValueError on mismatch.
 
-    The caller owns session/run selection. No files, model calls or shared cache.
+    The integrated dashboard requires a session-owned run ID. Standalone F10
+    fixtures can still validate F03 reports without F09 metadata.
     """
     try:
         if profile_dataframe(frame, id_columns=profile["identifiers"]) != profile:
@@ -87,6 +90,11 @@ def prepare_results(frame, profile, results, report, chart_choices=()):
             raise ValueError("Expected F04 results and an F03 report.")
         if not isinstance(report["claims"], list):
             raise ValueError("Expected a list of report claims.")
+        if expected_run_id is not None or "_origin" in report:
+            origin = report["_origin"]
+            run_id = expected_run_id if expected_run_id is not None else origin["run_id"]
+            if origin != provenance(run_id, frame, profile, results, report, chart_choices):
+                raise ValueError("Evidence does not belong to this upload and run.")
         _check_report(results, profile, report)
         findings = [r["finding"] for r in results if r["finding"] is not None]
         for finding in findings:
@@ -102,3 +110,45 @@ def prepare_results(frame, profile, results, report, chart_choices=()):
         "status": report["status"],
         "warnings": list(report["warnings"]),
     }
+
+
+class RunDownload:
+    """A deferred download holds only verified bytes. Clearing revokes old callbacks."""
+
+    data = None
+
+    def __call__(self):
+        data = self.data
+        if data is None:
+            raise ValueError("This download is no longer available.")
+        return data
+
+
+class ActiveRun:
+    """One session-owned handoff. A cleared download cannot point at a later run."""
+
+    def __init__(self, data, settings, run, steps):
+        self._upload = sha256(data).digest()
+        self._settings = settings
+        self._run_id = run["run_id"]
+        self.run = run
+        self.steps = steps
+        self._active = True
+        self.download = RunDownload()
+
+    def clear(self):
+        self._active = False
+        self.download.data = None
+
+    def prepare(self, data, settings, frame):
+        self.download.data = None
+        run = self.run
+        if (not self._active or self._upload != sha256(data).digest()
+                or self._settings != settings or run.get("run_id") != self._run_id):
+            self.clear()
+            raise ValueError("This analysis is no longer current.")
+        charts = [] if run["chart"] is None else [run["chart"]]
+        output = prepare_results(frame, run["profile"], run["results"], run["report"],
+                                 charts, expected_run_id=self._run_id)
+        self.download.data = output["download"]
+        return output

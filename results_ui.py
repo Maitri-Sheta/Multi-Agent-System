@@ -1,4 +1,4 @@
-"""F10 results view and standalone synthetic preview while F09 is pending."""
+"""F10 results view and standalone synthetic preview for F09 integration."""
 
 import pandas as pd
 import streamlit as st
@@ -54,16 +54,8 @@ def _show_report(markdown):
             st.code(markdown, language="markdown", wrap_lines=True)
 
 
-def show_results(frame, profile, results, report, chart_choices=()):
-    """Render only the current run, after all evidence and download checks pass."""
-    try:
-        output = prepare_results(frame, profile, results, report, chart_choices)
-    except ValueError:
-        st.error("Verification failed. The report and download are blocked.", icon=":material/block:")
-        st.write("Check the claims, observation counts and chart columns against the current data, "
-                 "then generate the report again.")
-        return
-
+def show_results(output, results, *, download=None, run_id=None):
+    """Display the verified output from prepare_results, never raw report text."""
     findings = output["findings"]
     skipped = len(results) - len(findings)
     if output["warnings"]:
@@ -76,7 +68,8 @@ def show_results(frame, profile, results, report, chart_choices=()):
         st.info("No verified findings are available for this run.")
 
     with st.container(horizontal=True, vertical_alignment="center"):
-        st.download_button("Download Markdown", output["download"], file_name="insights.md",
+        st.download_button("Download Markdown", download if download is not None else output["download"],
+                           key=f"download-{run_id}" if run_id else None, file_name="insights.md",
                            mime="text/markdown", on_click="ignore", type="primary",
                            icon=":material/download:")
         st.caption("insights.md · Text report only · Charts stay on this page")
@@ -135,7 +128,12 @@ def preview():
         report["markdown"] = report["markdown"].replace("3 observations", "4 observations", 1)
     elif skipped:
         st.caption("All recorded salaries are equal. A one-sample t-test needs variation.")
-    show_results(frame, profile, results, report, [chart])
+    try:
+        output = prepare_results(frame, profile, results, report, [chart])
+    except ValueError:
+        st.error("Verification failed. The report and download are blocked.")
+        return
+    show_results(output, results)
 
 
 if __name__ == "__main__":

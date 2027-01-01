@@ -5,6 +5,8 @@ import streamlit as st
 from orchestration import groq_model, parse_csv, run_csv
 from demo_model import DemoModel
 from profiling import profile_dataframe
+from results import ActiveRun
+from results_ui import show_results
 
 SAMPLE = b"employee_id,years,salary\n1,1,100\n2,2,200\n3,3,300\n4,4,\n"
 RESULT = "f09_result"
@@ -31,8 +33,8 @@ def workspace_header():
                                font-weight:650; min-height:2.9rem;}
       .st-key-f09_run button:hover {background:#06483f; border-color:#06483f;}
       .st-key-f09_run button:focus-visible {outline:3px solid #28a993; outline-offset:3px;}
-      .st-key-f09_report h1 {font-size:1.2rem; padding-top:.2rem;}
-      .st-key-f09_report {overflow-wrap:anywhere;}
+      .st-key-f10_report h1 {font-size:1.2rem; padding-top:.2rem;}
+      .st-key-f10_report {overflow-wrap:anywhere;}
       @media(max-width:760px) {
         .stMainBlockContainer {padding-inline:1rem;}
         .f09-banner {padding:1.15rem;}
@@ -51,7 +53,9 @@ def workspace_header():
 
 
 def clear_result():
-    st.session_state.pop(RESULT, None)
+    active = st.session_state.pop(RESULT, None)
+    if isinstance(active, ActiveRun):
+        active.clear()
 
 
 def change_input():
@@ -60,7 +64,8 @@ def change_input():
         st.session_state.pop(key, None)
 
 
-def show_run(run, steps):
+def show_run(active, output):
+    run, steps = active.run, active.steps
     st.divider()
     heading, clear = st.columns([3, 1], vertical_alignment="center")
     heading.subheader("Agent results", anchor=False)
@@ -96,28 +101,19 @@ def show_run(run, steps):
 
     with right, st.container(border=True):
         st.subheader("02 · Visualization", anchor=False)
-        if run["figure"] is None:
+        if run["chart"] is None:
             st.warning(run["chart_reason"])
         else:
-            st.caption("The agent selects the chart. Matplotlib plots complete observations.")
-            st.pyplot(run["figure"], clear_figure=False)
             with st.expander("Validated chart selection"):
                 st.json(run["chart"])
-
-    left, right = st.columns(2)
-    with left, st.container(border=True):
         st.subheader("03 · Statistical analysis", anchor=False)
         result = run["results"][0]
         fact = result["finding"]
         if fact is None:
             st.warning(result["skip_reason"])
         else:
-            st.caption("Python calculates the result using the selected method.")
-            st.text(f"Measurement: {fact['column']} · {fact['n']} observations")
-            is_mean = fact["metric"] == "mean"
-            st.metric("Mean" if is_mean else "Two-sided p-value", f"{fact['value']:.6g}")
-            if not is_mean:
-                st.caption(f"Benchmark {fact['benchmark']:g} · t statistic {fact['statistic']:.6g}")
+            if "statistic" in fact:
+                st.caption(f"t statistic {fact['statistic']:.6g}")
             if result.get("guidance"):
                 note = result["guidance"]
                 with st.expander(f"Retrieved guidance · {note['source_id']}"):
@@ -127,14 +123,9 @@ def show_run(run, steps):
             with st.expander("Verified finding passed to reporting"):
                 st.json(fact)
 
-    with right, st.container(border=True, key="f09_report"):
-        st.subheader("04 · Reporting", anchor=False)
-        report = run["report"]
-        st.caption({"accepted": "Validated report plan", "fallback": "Fallback report",
-                    "local": "Local report"}[report["status"]])
-        if report["warnings"]:
-            st.warning("Using the local report order because the model plan did not pass validation.")
-        st.markdown(report["markdown"])
+    st.subheader("04 · Reporting", anchor=False)
+    st.caption("Report plan · " + output["status"])
+    show_results(output, run["results"], download=active.download, run_id=run["run_id"])
 
 
 def choose_data():
@@ -165,7 +156,7 @@ def choose_data():
     if source == "Sample salaries":
         st.download_button("Download sample CSV", data, file_name="salaries.csv",
                            mime="text/csv", on_click="ignore")
-    return data, profile
+    return data, frame, profile
 
 
 def main():
@@ -179,7 +170,7 @@ def main():
         if dataset is None:
             st.info("Choose a valid CSV to see its measurements and run the flow.")
             return
-        data, profile = dataset
+        data, frame, profile = dataset
         columns = profile["numeric"]
         target, benchmark = None, None
         if columns:
@@ -202,20 +193,34 @@ def main():
             st.warning("Use synthetic data. Running sends issue counts, aliases, method guidance and "
                        "aggregate statistics to Groq. API usage counts toward your quota.")
         run = st.button("Run analysis", type="primary", width="stretch", key="f09_run")
+    settings = (target, benchmark, mode)
     if run:
         clear_result()
         with st.spinner("Running the CrewAI flow. The first local search can take a moment…"):
             try:
                 model = DemoModel(profile, target, benchmark) if offline else groq_model()
-                result = run_csv(data, llm=model, measurement=target, benchmark=benchmark)
+                result = run_csv(data, llm=model, measurement=target, benchmark=benchmark,
+                                 defer_chart=True)
             except Exception:
                 st.error("Analysis could not finish. Check the CSV and local dependencies. "
                          "For live mode, check GROQ_API_KEY and GROQ_MODEL in .env.")
                 return
-            st.session_state[RESULT] = (result, list(model.steps) if offline else None)
-    if RESULT in st.session_state:
-        show_run(*st.session_state[RESULT])
-
+            st.session_state[RESULT] = ActiveRun(
+                data, settings, result, list(model.steps) if offline else None
+            )
+    active = st.session_state.get(RESULT)
+    if active is not None:
+        if not isinstance(active, ActiveRun):
+            clear_result()
+            st.info("Run the analysis again to verify this upload.")
+            return
+        try:
+            output = active.prepare(data, settings, frame)
+        except (ValueError, KeyError, TypeError):
+            clear_result()
+            st.error("Verification failed. Results and download blocked. Run the analysis again.")
+            return
+        show_run(active, output)
 
 
 if __name__ == "__main__":
