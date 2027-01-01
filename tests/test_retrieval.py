@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from profiling import profile_dataframe
+from reporting import build_statistical_report
 from retrieval import QUESTIONS, search_index
 from statistical_agent import analyze
 
@@ -164,3 +165,5 @@ def test_real_index_guides_both_methods(tmp_path):
         assert result["finding"]["n"] == 3
         value = 200 if method == "mean" else 0.2254033308
         assert result["finding"]["value"] == pytest.approx(value)
+        report = build_statistical_report([result], profile=PROFILE)
+        assert f"Method guidance from {note['source_id']}" in report["markdown"]

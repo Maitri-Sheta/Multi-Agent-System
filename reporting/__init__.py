@@ -82,6 +82,10 @@ def _plan(facts, llm):
 
 def build_report(findings, *, profile=None, llm=None, use_groq=False):
     """Return F10 claims, Markdown, status and warnings. Network access is opt-in."""
+    return _render_report(findings, profile, llm, use_groq, {})
+
+
+def _render_report(findings, profile, llm, use_groq, guidance_reasons):
     facts = {}
     ids = set()
     for item in findings:
@@ -132,7 +136,7 @@ def build_report(findings, *, profile=None, llm=None, use_groq=False):
         if f.source_ids:
             lines.append("  - Method guidance from " + ", ".join(map(_markdown, f.source_ids)))
         else:
-            lines.append("  - No method reference supplied.")
+            lines.append("  - " + guidance_reasons.get(f.id, "No method reference supplied."))
     if facts:
         lines.extend(["", "These statistics describe the recorded observations. "
                       "They do not establish cause and effect."])
@@ -143,6 +147,7 @@ def build_report(findings, *, profile=None, llm=None, use_groq=False):
 def build_statistical_report(results, *, profile, llm=None, use_groq=False):
     """Keep F04 skips out of the model input and verified claims."""
     findings, reasons = [], []
+    guidance_reasons = {}
     for result in results:
         if result["finding"] is None:
             reason = result["skip_reason"]
@@ -150,8 +155,21 @@ def build_statistical_report(results, *, profile, llm=None, use_groq=False):
                 raise ValueError("Expected a printable reason for each skipped analysis.")
             reasons.append(reason)
         else:
-            findings.append(result["finding"])
-    report = build_report(findings, profile=profile, llm=llm, use_groq=use_groq)
+            finding = result["finding"]
+            note = result.get("guidance")
+            reason = result.get("guidance_reason")
+            if note is not None and (
+                not isinstance(note, dict) or not note.get("source_id")
+                or finding["source_ids"] != [note["source_id"]] or reason
+            ):
+                raise ValueError("Finding disagrees with retrieved guidance.")
+            # Only show known search outcomes. Never copy exception text into Markdown.
+            if reason in ("No matching method guidance found.", "Method guidance search unavailable."):
+                if finding["source_ids"]:
+                    raise ValueError("Missing guidance cannot support a citation.")
+                guidance_reasons[finding["id"]] = reason
+            findings.append(finding)
+    report = _render_report(findings, profile, llm, use_groq, guidance_reasons)
     if reasons:
         report["markdown"] += "\n## Skipped analyses\n\n"
         report["markdown"] += "".join(f"- {_markdown(reason)}\n" for reason in reasons)
