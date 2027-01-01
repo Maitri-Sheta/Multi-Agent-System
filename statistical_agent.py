@@ -10,6 +10,7 @@ import pandas as pd
 from scipy import stats
 
 from profiling import Profile, profile_dataframe
+from retrieval import Search, retrieve_guidance
 
 
 def make_finding_id(run_id, column, benchmark=None):
@@ -20,10 +21,11 @@ def make_finding_id(run_id, column, benchmark=None):
 
 
 def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
-            benchmark=None, benchmark_column=None, guidance=None) -> dict:
+            benchmark=None, benchmark_column=None, guidance=None, search: Search | None = None) -> dict:
     """Return a shared finding or a reason for skipping.
 
     Supply the current F01 profile, optionally narrowing its numeric list.
+    Supply either a curated guidance note or a ranked search function.
     Pass a benchmark only for a preselected measurement whose observations
     are independent and whose sampling assumptions support a one-sample t-test.
     Name that measurement with benchmark_column.
@@ -38,6 +40,8 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
     def skip(reason):
         return {**status, "finding": None, "skip_reason": reason}
 
+    if search is not None and guidance is not None:
+        return skip("Supply either guidance or search, not both.")
     if not isinstance(finding_id, str) or not re.fullmatch(r"[\w.-]+", finding_id):
         return skip("A report-safe finding ID is required.")
     if note and not re.fullmatch(r"[\w.-]+", guidance["source_id"]):
@@ -68,6 +72,12 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
         if isinstance(benchmark, bool) or not isinstance(benchmark, Real) or not math.isfinite(benchmark):
             return skip("A finite numeric benchmark is required.")
         methods.append("ttest_1samp")
+
+    if search is not None:
+        method = "ttest_1samp" if benchmark is not None else "mean"
+        guidance, status["guidance_reason"] = retrieve_guidance(method, search)
+        note = guidance["text"] if guidance else None
+    source_ids = [guidance["source_id"]] if note else []
 
     prompt = (
         'Recommend a statistical method. Return only JSON with keys "method" and "column". '
@@ -109,7 +119,9 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
     if not math.isfinite(value):
         return skip("The calculation did not produce a finite result.")
     finding = {"id": finding_id, "column": column, "metric": metric, "value": value,
-               "n": len(values), "source_ids": [guidance["source_id"]] if note else []}
+               "n": len(values), "source_ids": source_ids}
     if method == "ttest_1samp":
         finding.update(benchmark=status["benchmark"], statistic=status["statistic"])
+    if search is not None and guidance:
+        status["guidance"] = guidance
     return {**status, "finding": finding, "skip_reason": None}
