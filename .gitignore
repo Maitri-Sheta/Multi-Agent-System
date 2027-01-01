@@ -1,0 +1,24 @@
+# Deep DevKit checkpoints belong to one clone. The shared plan lives in docs/ROADMAP.md.
+/PROJECT_STATUS.md
+/FEATURES.md
+/DEVELOPMENT_LOG.md
+/.devkit/transaction.json
+
+# Local configuration, credentials and development tools
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# User-provided files and generated results
+/uploads/
+/outputs/
+/data/private/

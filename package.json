@@ -1,0 +1,14 @@
+{
+  "name": "ai-insight-agent",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "devkit:setup": "deep-devkit update && deep-devkit doctor",
+    "devkit:check": "deep-devkit doctor"
+  },
+  "devDependencies": {
+    "deep-devkit": "0.1.0"
+  }
+}
