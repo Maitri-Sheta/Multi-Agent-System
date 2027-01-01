@@ -118,7 +118,7 @@ def test_index_search_filters_by_method_score_and_resolved_id():
 
 
 def test_f05_handoff_after_reload(tmp_path):
-    knowledge = pytest.importorskip("knowledge_index", exc_type=ModuleNotFoundError)
+    import knowledge_index as knowledge
     comparison = {"source_id": "comparison-01", "text": "Compare to a fixed target."}
     knowledge.build_index([NOTE, comparison], [[1, 0], [0, 1]], tmp_path, model_name="synthetic")
     index = knowledge.load_index(tmp_path, model_name="synthetic")
@@ -132,3 +132,35 @@ def test_f05_handoff_after_reload(tmp_path):
     assert comparison["text"] in ask.call_args.args[0]
     assert result["finding"]["source_ids"] == ["comparison-01"]
     assert result["guidance"] == comparison
+
+
+def test_real_index_guides_both_methods(tmp_path):
+    """Optional offline check after the MiniLM model has been cached."""
+    import os
+    if os.environ.get("RUN_MINILM_TESTS") != "1":
+        pytest.skip("Set RUN_MINILM_TESTS=1 after running python -m knowledge_index")
+
+    from knowledge_index import NOTES, build_index, embed, load_encoder, load_index, split_notes
+
+    encoder = load_encoder(offline=True)
+    chunks = split_notes(NOTES.read_text(encoding="utf-8"))
+    build_index(chunks, embed(encoder, [note["text"] for note in chunks]), tmp_path)
+    index = load_index(tmp_path)
+
+    def search(query):
+        return search_index(index, lambda texts: embed(encoder, texts), query)
+
+    for method, options, expected in [
+        ("mean", {}, {"mean-01"}),
+        ("ttest_1samp", {"benchmark": 100, "benchmark_column": "salary"},
+         {"comparison-01", "interpretation-01"}),
+    ]:
+        ask = recommend(method)
+        result = run(search, ask, **options)
+        note = result["guidance"]
+        assert note["source_id"] in expected
+        assert note["text"] in ask.call_args.args[0]
+        assert result["finding"]["source_ids"] == [note["source_id"]]
+        assert result["finding"]["n"] == 3
+        value = 200 if method == "mean" else 0.2254033308
+        assert result["finding"]["value"] == pytest.approx(value)
