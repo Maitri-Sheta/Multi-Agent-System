@@ -3,6 +3,7 @@
 import pandas as pd
 import streamlit as st
 
+from profiling import profile_dataframe
 from visualization import _measurements, choose_chart, prepare_chart, render_chart
 
 
@@ -79,9 +80,7 @@ if __name__ == "__main__":
     st.caption("Synthetic employee data | Manual selection")
     sample = pd.DataFrame({"employee_id": [1, 2, 3, 4], "years": [1, 2, 3, 4],
                            "salary": [100, 200, 300, None]})
-    sample_profile = {"rows": 4, "duplicates": 0, "numeric": ["years", "salary"],
-                      "identifiers": ["employee_id"],
-                      "missing": {"employee_id": 0, "years": 0, "salary": 1}}
+    sample_profile = profile_dataframe(sample)
     with st.expander("View all four sample rows"):
         st.dataframe(sample, hide_index=True, width="stretch")
     show_visualization(sample, sample_profile, run_id="sample")
