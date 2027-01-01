@@ -1,27 +1,50 @@
-# AI Insight Agent design
+# AI Insight Agent architecture
 
-This is the working agreement for the [two-developer roadmap](docs/ROADMAP.md).
-The analytics application is still in planning. Run a single Streamlit process
-for the local demo. Node.js and Deep DevKit support development only.
+[Run the application](README.md#run-locally) · [Demo script](docs/DEMO.md) · [Feature ownership](docs/ROADMAP.md)
 
-## Data flow
+One Streamlit process hosts the local demo. Each click on **Run analysis** creates a new [CrewAI Flow](orchestration.py). The app passes completion signals between stages and keeps the frame and intermediate results on the individual flow instance.
 
-1. Streamlit validates a CSV and assigns a separate run to each upload.
-   Keep the frame, results and generated files scoped to the current session and run.
-2. CrewAI coordinates four agents. Pandas tools compute the profile (F01).
-   The visualization agent (F02) and statistical agent (F04) can both use it.
-3. Sentence-Transformers and FAISS retrieve curated method notes (F05–F08).
-   The statistical agent recommends a method. Python checks prerequisites and
-   computes results. The visualization agent selects an allowed chart, and
-   Matplotlib or Seaborn renders it from the current run's frame.
-4. The report agent (F03) interprets verified results. Streamlit displays
-   the evidence, charts and Markdown download (F09–F10).
+## Execution order
 
-## Shared examples for independent development
+```mermaid
+flowchart TD
+    CSV["CSV and settings"] --> UI["Streamlit session"]
+    UI --> P["1. Profile rows and prioritize an issue"]
+    P --> C["2. Select and validate chart axes"]
+    C --> S["3. Select a method and compute a finding"]
+    N["Curated notes"] --> E["MiniLM note vectors"]
+    E --> I["FAISS search"]
+    Q["Method question"] --> M["MiniLM query vector"]
+    M --> I
+    I -->|Eligible note or reason| S
+    S --> R["4. Plan and render the report"]
+    R --> V{"Does the evidence match the active run?"}
+    UI -->|Current upload and settings| V
+    V -->|Yes| D["Verified findings, chart and Markdown"]
+    V -->|No| X["Block display and download"]
+```
+
+| Stage | Code | Decision and validation |
+| --- | --- | --- |
+| Input | [orchestration_ui.py](orchestration_ui.py), [orchestration.py](orchestration.py) | Validate encoding, dimensions and header uniqueness. Check the selected measurement and optional benchmark before invoking a model. |
+| Profile | [profiling](profiling/__init__.py), [agent](profiling/agent.py) | Compute missing counts, duplicates and eligible columns. The quality agent can choose an existing issue ID after consulting its evidence tool. Clean data needs no model recommendation. |
+| Chart | [visualization.py](visualization.py) | Restrict chart choices to a histogram or scatter plot. Convert aliases back to real columns locally. In the integrated app, defer rendering until verification. A failed selection can leave the statistics stage usable. |
+| Retrieval | [knowledge_index](knowledge_index/__init__.py), [extension](knowledge_extension.py), [retrieval.py](retrieval.py) | Embed curated notes with `all-MiniLM-L6-v2`. Search normalized vectors by inner product. Filter the top five matches by method, source ID and a minimum similarity of 0.35. |
+| Statistics | [statistical_agent.py](statistical_agent.py) | Validate the method and measurement. Compute a mean or a two-sided one-sample t-test. Preserve the sample size, source IDs and any skip reason. |
+| Report | [reporting](reporting/__init__.py), [editor](reporting/agent.py) | The editor proposes an order and wording style. Python builds the claims from validated findings. A rejected plan falls back to local ordering. |
+| Results | [run_binding.py](run_binding.py), [results.py](results.py), [dashboard](results_ui.py) | Validate the active run, recompute findings and reconstruct the permitted report. Render the verified chart and make the checked Markdown bytes available for download. |
+
+## Modes and data boundaries
+
+- [Offline replay](demo_model.py) supplies deterministic model replies. Live Groq receives issue summaries, aliases, statistical guidance and aggregate values. The application keeps original headers and raw rows local.
+- The index snapshot under `outputs/knowledge/` contains curated method notes and their vectors. The method question uses neither raw uploaded rows nor the user's benchmark.
+- The session stores a fingerprint of the uploaded bytes, analysis settings and expected run ID. A second fingerprint binds the run ID to ordered frame values, schema, profile, statistical results, report and chart choices. The [same-mean regression](tests/test_run_binding.py) checks that changing rows cannot silently substitute a different chart.
+- Changing an input clears the active result and invalidates its deferred download. A file already saved by the user stays on their device. Fingerprints detect mixed runs within the application. A hosted deployment would also need authentication and access controls.
+
+## Example handoffs
 
 Use a synthetic CSV with columns `employee_id,years,salary` and rows
-`1,1,100`, `2,2,200`, `3,3,300` and `4,4,`. Both laptops can use these
-examples before upstream modules are ready.
+`1,1,100`, `2,2,200`, `3,3,300` and `4,4,`. The examples below abbreviate IDs and guidance for readability.
 
 | Output | Example | Consumer |
 | --- | --- | --- |
@@ -31,16 +54,6 @@ examples before upstream modules are ready.
 | Verified finding | `{"id":"m1","column":"salary","metric":"mean","value":200,"n":3,"source_ids":["mean-01"]}` | F03, F10 |
 | Report claim | `{"finding_id":"m1","text":"Mean salary was 200 across 3 recorded salaries."}` | F10 |
 
-The renderer should show three complete points. A report using four salaries
-or claiming a causal effect should fail review. Record a reason for skipped
-statistics and missing guidance. Never invent a result or a reference.
-
-## Data boundaries
-
-- Keep Groq credentials local. Use only synthetic data in shared tests.
-  Send only the permitted summaries required by a prompt. Keep raw rows local.
-- Index general statistical guidance only. Do not put uploads, charts,
-  individual findings or conversation memory in the shared index.
-- Use stubbed model responses in automated tests. Check live Groq behavior
-  separately before the demo. Verify that a second session cannot see the
-  first session's data or downloads, including for identical upload names.
+The renderer shows three complete points. A report using four salaries
+or claiming a causal effect fails review. The report records reasons for skipped
+statistics and missing guidance.
