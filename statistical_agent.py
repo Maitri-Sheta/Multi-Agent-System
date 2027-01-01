@@ -2,12 +2,21 @@
 
 import json
 import math
+import re
 from numbers import Real
+from uuid import NAMESPACE_URL, uuid5
 
 import pandas as pd
 from scipy import stats
 
 from profiling import Profile, profile_dataframe
+
+
+def make_finding_id(run_id, column, benchmark=None):
+    """Identify the analysis independently of display text."""
+    reference = None if benchmark is None else float(benchmark)
+    key = json.dumps([str(run_id), column, reference], allow_nan=False)
+    return f"f04-{uuid5(NAMESPACE_URL, key)}"
 
 
 def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
@@ -29,8 +38,10 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
     def skip(reason):
         return {**status, "finding": None, "skip_reason": reason}
 
-    if not isinstance(finding_id, str) or not finding_id.strip():
-        return skip("A finding ID is required.")
+    if not isinstance(finding_id, str) or not re.fullmatch(r"[\w.-]+", finding_id):
+        return skip("A report-safe finding ID is required.")
+    if note and not re.fullmatch(r"[\w.-]+", guidance["source_id"]):
+        return skip("Invalid guidance source ID.")
     if not isinstance(profile, dict) or not all(
         isinstance(profile.get(k), list) and all(isinstance(c, str) and c for c in profile[k])
         for k in ("numeric", "identifiers")
@@ -47,6 +58,8 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
         return skip("The measurement profile does not match the current data.")
     if not columns:
         return skip("No eligible numeric measurements.")
+    if any(not name.isprintable() for name in columns):
+        return skip("Measurement names must be printable.")
     methods = ["mean"]
     if benchmark is not None or benchmark_column is not None:
         if benchmark_column not in columns:
@@ -97,4 +110,6 @@ def analyze(frame: pd.DataFrame, profile: Profile, ask, *, finding_id: str,
         return skip("The calculation did not produce a finite result.")
     finding = {"id": finding_id, "column": column, "metric": metric, "value": value,
                "n": len(values), "source_ids": [guidance["source_id"]] if note else []}
+    if method == "ttest_1samp":
+        finding.update(benchmark=status["benchmark"], statistic=status["statistic"])
     return {**status, "finding": finding, "skip_reason": None}

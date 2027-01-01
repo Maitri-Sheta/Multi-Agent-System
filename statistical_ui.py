@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from profiling import profile_dataframe
-from statistical_agent import analyze
+from statistical_agent import analyze, make_finding_id
 
 
 def show_statistics(frame, profile, *, run_id, ask=None, guidance=None):
@@ -40,7 +40,8 @@ def show_statistics(frame, profile, *, run_id, ask=None, guidance=None):
         return
     with st.spinner("Calculating..."):
         result = analyze(frame, {**profile, "numeric": [column]}, ask,
-                         finding_id=f"{prefix}-{column}-{mode}", guidance=guidance, **options)
+                         finding_id=make_finding_id(run_id, column, options.get("benchmark")),
+                         guidance=guidance, **options)
     finding = result["finding"]
     if finding is None:
         st.warning(result["skip_reason"])

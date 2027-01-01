@@ -6,17 +6,28 @@ from html import escape
 from math import isfinite
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 
 class Finding(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     id: str = Field(pattern=r"^[\w.-]+$")
     column: str = Field(min_length=1)
-    metric: Literal["mean", "median", "min", "max", "std"]
+    metric: Literal["mean", "median", "min", "max", "std", "two_sided_p_value"]
     value: int | float
     n: int = Field(gt=0)
     source_ids: list[str]
+    benchmark: FiniteFloat | None = None
+    statistic: FiniteFloat | None = None
+
+    @model_validator(mode="after")
+    def check_comparison(self):
+        if self.metric == "two_sided_p_value":
+            if self.benchmark is None or self.statistic is None or self.n < 2 or not 0 <= self.value <= 1:
+                raise ValueError("Expected a benchmark, t statistic, at least two observations and a valid p-value.")
+        elif self.benchmark is not None or self.statistic is not None:
+            raise ValueError("Comparison fields require a two-sided p-value.")
+        return self
 
 
 class Selection(BaseModel):
@@ -105,9 +116,13 @@ def build_report(findings, *, profile=None, llm=None, use_groq=False):
         lines.extend(["The AI draft failed review. Showing verified statistics in input order.", ""])
     for entry in order:
         f = facts[entry.id]
-        label = LABELS[f.metric][int(entry.style == "technical")]
         noun = "observation" if f.n == 1 else "observations"
-        text = f"{label} {f.column} was {f.value} across {f.n} {noun}."
+        if f.metric == "two_sided_p_value":
+            text = (f"The one-sample t-test for {f.column} against a mean of {f.benchmark} "
+                    f"used {f.n} observations and gave t = {f.statistic} and a two-sided p-value of {f.value}.")
+        else:
+            label = LABELS[f.metric][int(entry.style == "technical")]
+            text = f"{label} {f.column} was {f.value} across {f.n} {noun}."
         claims.append({"finding_id": f.id, "text": text})
         lines.append(f"- {_markdown(text)} (finding {_markdown(f.id)})")
         if profile is not None and profile["missing"][f.column]:
@@ -123,3 +138,21 @@ def build_report(findings, *, profile=None, llm=None, use_groq=False):
                       "They do not establish cause and effect."])
     return {"claims": claims, "markdown": "\n".join(lines) + "\n",
             "status": status, "warnings": warnings}
+
+
+def build_statistical_report(results, *, profile, llm=None, use_groq=False):
+    """Keep F04 skips out of the model input and verified claims."""
+    findings, reasons = [], []
+    for result in results:
+        if result["finding"] is None:
+            reason = result["skip_reason"]
+            if not isinstance(reason, str) or not reason.strip() or not reason.isprintable():
+                raise ValueError("Expected a printable reason for each skipped analysis.")
+            reasons.append(reason)
+        else:
+            findings.append(result["finding"])
+    report = build_report(findings, profile=profile, llm=llm, use_groq=use_groq)
+    if reasons:
+        report["markdown"] += "\n## Skipped analyses\n\n"
+        report["markdown"] += "".join(f"- {_markdown(reason)}\n" for reason in reasons)
+    return report

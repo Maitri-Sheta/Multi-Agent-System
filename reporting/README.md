@@ -48,10 +48,18 @@ markdown_bytes = report["markdown"].encode("utf-8")
 Pass a list of verified findings in the [shared format](../ARCHITECTURE.md).
 Use a unique id, a column, metric, finite value, positive integer n and
 source_ids (an empty list when unavailable). Supported single-column metrics
-are mean, median, min, max and std. The optional profile is for statistics
+are mean, median, min, max, std and two_sided_p_value. The latter requires
+a finite benchmark and t statistic (fields `benchmark` and `statistic`),
+at least two observations and a p-value from zero to one inclusive.
+The optional profile is for statistics
 using all non-missing values in that column. Always pass it when applicable.
 F04 must verify the values and references. F03 cannot recompute a mean from
 counts alone. Pairwise tests and subgroup summaries need a separate contract.
+
+For complete F04 results, call `build_statistical_report(results, profile=profile)`.
+It includes skipped analyses in a separate Markdown section and sends only
+verified findings to report planning. Use `make_finding_id(run_id, column, benchmark)`
+from statistical_agent for stable IDs. Omit the benchmark for means.
 
 Use claims for the dashboard and markdown_bytes for the download. Status is
 local by default, accepted for a validated plan or fallback for a failed
